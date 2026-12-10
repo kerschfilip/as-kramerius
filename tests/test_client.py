@@ -497,3 +497,72 @@ def test_client_works_without_a_watchdog():
 def test_client_can_be_used_as_a_context_manager():
     with make_client(json_handler({"ok": True})) as client:
         assert client.get_structure("uuid:abc") == {"ok": True}
+
+
+# --- co chyba nese ------------------------------------------------------
+
+
+def test_error_from_exhausted_retries_carries_status_and_is_transient():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(503)
+
+    client = make_client(handler, politeness=Politeness(retries=1, backoff=0))
+
+    with pytest.raises(KrameriusError) as caught:
+        client.get_structure("uuid:abc")
+
+    assert caught.value.status == 503
+    assert caught.value.response.status_code == 503
+    assert caught.value.transient is True
+
+
+def test_error_from_a_404_is_not_transient():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(404)
+
+    client = make_client(handler, politeness=Politeness(retries=3, backoff=0))
+
+    with pytest.raises(KrameriusError) as caught:
+        client.get_structure("uuid:abc")
+
+    assert caught.value.status == 404
+    assert caught.value.transient is False
+
+
+def test_transport_error_is_transient_but_has_no_response():
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("odmítnuto")
+
+    client = make_client(handler, politeness=Politeness(retries=0))
+
+    with pytest.raises(KrameriusError) as caught:
+        client.get_structure("uuid:abc")
+
+    assert caught.value.transient is True
+    assert caught.value.response is None
+    assert caught.value.status is None
+
+
+def test_original_exception_stays_available_as_cause():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(500)
+
+    client = make_client(handler, politeness=Politeness(retries=0))
+
+    with pytest.raises(KrameriusError) as caught:
+        client.get_structure("uuid:abc")
+
+    assert isinstance(caught.value.__cause__, httpx.HTTPStatusError)
+
+
+def test_pdf_errors_carry_the_status_too():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(403)
+
+    client = make_client(handler, politeness=Politeness(retries=0))
+
+    with pytest.raises(KrameriusError) as caught:
+        client.read_pdf("uuid:abc")
+
+    assert caught.value.status == 403
+    assert caught.value.transient is False

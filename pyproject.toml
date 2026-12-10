@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "as-kramerius"
-version = "0.1.0"
+version = "0.2.0"
 description = "Klient ke klientskému API Krameria 7, sdílený mezi AS Books a AS Journals."
 readme = "README.md"
 # asbooks běží na Pythonu 3.12, asjournals-v2 na 3.14 — knihovna musí vyhovět obojímu.

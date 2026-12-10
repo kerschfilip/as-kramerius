@@ -27,7 +27,32 @@ PDF_TIMEOUT = 300.0
 
 
 class KrameriusError(RuntimeError):
-    """Požadavek se nepodařilo dokončit ani po vyčerpání všech pokusů."""
+    """Požadavek na Kramerius se nepodařilo dokončit.
+
+    Nese stav odpovědi i to, jestli šlo o přechodnou potíž, protože volající se
+    podle toho rozhoduje: staví z toho hlášení pro obsluhu a řídí, jestli má cenu
+    zkusit znovu. Bez těchto údajů by musel sahat na `__cause__`.
+
+    `transient` je `True`, když se požadavek opakovat dal (429, 5xx, chyba
+    přenosu) a pokusy se vyčerpaly; `False`, když se opakovat nemá (404 a jiné
+    chyby na straně dotazu).
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        response: httpx.Response | None = None,
+        transient: bool = False,
+    ) -> None:
+        super().__init__(message)
+        self.response = response
+        self.transient = transient
+
+    @property
+    def status(self) -> int | None:
+        """Stavový kód odpovědi, pokud nějaká přišla."""
+        return self.response.status_code if self.response is not None else None
 
 
 @dataclass(frozen=True)
@@ -114,7 +139,7 @@ class KrameriusClient:
         politeness: Politeness | None = None,
         cache: Cache | None = None,
         watchdog: Watchdog | None = None,
-        user_agent: str = "as-kramerius/0.1",
+        user_agent: str = "as-kramerius/0.2",
         timeout: float = DEFAULT_TIMEOUT,
         pdf_timeout: float = PDF_TIMEOUT,
         transport: httpx.BaseTransport | None = None,
@@ -288,8 +313,13 @@ class KrameriusClient:
             try:
                 return call()
             except (httpx.HTTPStatusError, httpx.TransportError) as error:
-                if attempt == attempts or not is_transient(error):
-                    raise KrameriusError(str(error)) from error
+                transient = is_transient(error)
+                if attempt == attempts or not transient:
+                    raise KrameriusError(
+                        str(error),
+                        response=getattr(error, "response", None),
+                        transient=transient,
+                    ) from error
                 wait = self._wait_for(error, attempt)
                 if self.watchdog:
                     self.watchdog.expect_wait(wait)

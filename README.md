@@ -5,8 +5,11 @@
 ## Instalace
 
 ```bash
-pip install git+https://github.com/kerschfilip/as-kramerius@v0.1.0
+pip install https://github.com/kerschfilip/as-kramerius/archive/refs/tags/v0.2.0.tar.gz
 ```
+
+Tarball místo `git+https://` proto, že ten potřebuje v prostředí `git` — a slim
+image Pythonu ho neobsahuje.
 
 Python 3.12 a výš.
 
@@ -36,8 +39,13 @@ opakování, prodlužování čekání a strop rychlosti stahování. Výchozí 
 požadavky obsluhující čtenáře, kteří nemají na co čekat; opakování patří procesům na
 pozadí.
 
-Opakuje se na 429, 5xx a chybách přenosu, `Retry-After` se respektuje. Po vyčerpání
-pokusů přijde `KrameriusError`.
+Opakuje se na 429, 5xx a chybách přenosu, `Retry-After` se respektuje.
+
+Každé selhání přijde jako `KrameriusError` s atributy `status`, `response`
+a `transient`. Podle `transient` volající pozná, jestli šlo o přechodnou potíž
+Krameria (vyčerpané pokusy na 429/5xx), nebo o chybu, kterou nemá cenu zkoušet
+znovu (404) — typicky se podle toho rozhoduje, jestli úlohu zařadit k dalšímu
+pokusu. Původní `httpx` výjimka zůstává v `__cause__`.
 
 Cache je volitelná a platí jen pro metadata — PDF se necachuje nikdy.
 
